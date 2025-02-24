@@ -103,13 +103,8 @@ impl OrderBook {
             trace!("Getting order map");
             if let Some(price_level) = order_map.get_mut(&matched_price) {
                 // fill as many orders as we can
-                trace!("Filling as many orders as we can");
                 while let Some(matched_order) = price_level.orders.first().cloned() {
-                    trace!("Got next matched order");
-
                     let fill_qty = remaining_qty.min(matched_order.quantity);
-                    debug!(fill_qty = ?fill_qty);
-
                     filled_orders.push(OrderFill {
                         taker_order_id: order.id,
                         maker_order_id: matched_order.id,
@@ -223,16 +218,13 @@ impl OrderBook {
 
         // if we have any remaining orders to fill, add them to the book.
         if remaining_qty > dec!(0) {
-            trace!(
-                remaining_qty = ?remaining_qty,
-                "Order has remaining quantity"
-            );
+            trace!(remaining_qty = ?remaining_qty);
+
             let order_map = match side {
                 Side::Buy => &mut self.bids,
                 Side::Sell => &mut self.asks,
             };
 
-            trace!("Adding remaining orders to price level");
             order_map
                 .entry(fit_price)
                 .or_insert_with(PriceLevel::default)
