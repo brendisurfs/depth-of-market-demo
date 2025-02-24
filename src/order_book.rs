@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 
 use rust_decimal::Decimal;
+use rust_decimal::prelude::Zero;
 use rust_decimal_macros::dec;
 use tracing::{debug, instrument, trace};
 use uuid::Uuid;
@@ -57,15 +58,20 @@ pub struct Report {
 #[derive(Debug)]
 pub struct OrderResponse {
     pub order_id: Uuid,
+    pub avg_fill_price: Decimal,
     pub filled_orders: Vec<OrderFill>,
 }
-impl OrderResponse {
-    pub fn mean_fill_price(&self) -> Decimal {
-        let fill_count = self.filled_orders.len();
-        let fill_sum = self.filled_orders.iter().map(|v| v.price).sum::<Decimal>();
+/// utility function to find the average price of filled orders.
+///
+/// * `filled_orders`: a list of filled orders to avg.
+pub fn fit_avg_fill_price(filled_orders: &[OrderFill]) -> Decimal {
+    let fill_count = filled_orders.len();
+    if fill_count.is_zero() {
+        return dec!(0);
+    };
+    let fill_sum = filled_orders.iter().map(|v| v.price).sum::<Decimal>();
 
-        fill_sum / Decimal::from(fill_count)
-    }
+    fill_sum / Decimal::from(fill_count)
 }
 
 /// Defines the structure of the dom tree,
@@ -272,6 +278,7 @@ impl OrderBook {
 
         OrderResponse {
             order_id,
+            avg_fill_price: fit_avg_fill_price(&filled_orders),
             filled_orders,
         }
     }
@@ -291,11 +298,13 @@ mod order_book_tests {
         let OrderResponse {
             order_id: bid_id,
             filled_orders: bid_fills,
+            ..
         } = order_book.place_limit_order(dec!(100.0), dec!(5), Side::Buy);
 
         let OrderResponse {
             order_id: ask_id,
             filled_orders: ask_fills,
+            ..
         } = order_book.place_limit_order(dec!(100.0), dec!(2), Side::Sell);
 
         let Some(sell_fill) = ask_fills.first() else {
@@ -315,11 +324,13 @@ mod order_book_tests {
         let OrderResponse {
             order_id: bid_id,
             filled_orders: bid_fills,
+            ..
         } = order_book.place_limit_order(dec!(100.0), dec!(5), Side::Buy);
 
         let OrderResponse {
             order_id: ask_id,
             filled_orders: ask_fills,
+            ..
         } = order_book.place_limit_order(dec!(100.1), dec!(5), Side::Sell);
 
         let order_book_report = order_book.report();
