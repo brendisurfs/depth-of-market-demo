@@ -1,12 +1,10 @@
 //! Building an Order Book
 //! This is an attempt at building an order book to better learn how complex trading systems work .
 //! This is by no means perfect or production grade. This is just a learning exercise for me.
+//! I am attempting to implement a fixed size spread to reduce calculation complexity for now.
 //!
 //! References:
 //! https://www.investopedia.com/terms/m/marketdepth.asp
-//!
-//! TODO:
-//! - Add avg fill price?
 
 use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
@@ -128,12 +126,12 @@ impl OrderBook {
             };
 
             trace!(mp = ?matched_price, rq = ?remaining_qty, "Match found");
-            let order_map = match order.side {
+            let opposite_order_map = match order.side {
                 Side::Buy => &mut self.asks,
                 Side::Sell => &mut self.bids,
             };
 
-            if let Some(price_level) = order_map.get_mut(&matched_price) {
+            if let Some(price_level) = opposite_order_map.get_mut(&matched_price) {
                 while let Some(matched_order) = price_level.orders.first().cloned() {
                     let fill_qty = remaining_qty.min(matched_order.quantity);
 
@@ -145,10 +143,11 @@ impl OrderBook {
                     });
 
                     let new_qty = matched_order.quantity - fill_qty;
+
                     // if we have more quantity to fill, we update the orders quantity
                     // with the remainder to reflect the portion that was filled.
                     if new_qty > dec!(0) {
-                        price_level.update_order_qty(order.id, new_qty);
+                        price_level.update_order_qty(matched_order.id, new_qty);
                     } else {
                         price_level.remove_order(order.id);
                     }
@@ -161,11 +160,11 @@ impl OrderBook {
             }
 
             // remove any empty orders in our price level.
-            if order_map
+            if opposite_order_map
                 .get(&matched_price)
                 .is_some_and(|l| l.orders.is_empty())
             {
-                order_map.remove(&matched_price);
+                opposite_order_map.remove(&matched_price);
             }
 
             if remaining_qty == dec!(0) {
@@ -233,6 +232,8 @@ impl OrderBook {
         let _entered = place_order_span.enter();
 
         trace!("Fitting order to price increments");
+        // if the order is a Buy order, we should favor the lowest fit price.
+        // With a Sell order, we should favor the highest fit price.
         let fit_limit_price = match side {
             Side::Buy => self.fit_to_spread_floor(limit_price),
             Side::Sell => self.fit_to_spread_ceil(limit_price),
@@ -333,6 +334,7 @@ mod order_book_tests {
 
         let res = order_book.place_limit_order(dec!(101.0), dec!(8), Side::Buy);
         assert_eq!(res.filled_orders.len(), 2);
+        order_book.show();
         dbg!(res.filled_orders);
     }
 }
