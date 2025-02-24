@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+use tracing::trace;
 use uuid::Uuid;
 
 use crate::price_level::{self, PriceLevel};
@@ -191,12 +192,16 @@ impl OrderBook {
     /// * `price`: the price that the order is being placed at.
     /// * `side`: the side, either bid or ask, to place the  order on.
     pub fn place_order(&mut self, price: Decimal, quantity: Decimal, side: Side) -> Uuid {
+        let order_id = Uuid::new_v4();
+        let place_order_span = tracing::trace_span!("place_order", id = ?order_id);
+        let _entered = place_order_span.enter();
+
+        trace!("Fitting order to price increments");
         let fit_price = match side {
             Side::Buy => self.fit_to_spread_floor(price),
             Side::Sell => self.fit_to_spread_ceil(price),
         };
 
-        let order_id = Uuid::new_v4();
         let order = Order {
             id: order_id,
             side,
@@ -204,16 +209,19 @@ impl OrderBook {
             price: fit_price,
         };
 
+        trace!("Matching and filling order quantity");
         let filled_orders = self.match_and_fill_order(&order);
         let remaining_qty = quantity - filled_orders.iter().map(|v| v.quantity).sum::<Decimal>();
 
         // if we have any remaining orders to fill, add them to the book.
         if remaining_qty > dec!(0) {
+            trace!("Order has remaining quantity");
             let order_map = match side {
                 Side::Buy => &mut self.bids,
                 Side::Sell => &mut self.asks,
             };
 
+            trace!("Adding remaining orders to price level");
             order_map
                 .entry(fit_price)
                 .or_insert_with(PriceLevel::default)
@@ -225,7 +233,7 @@ impl OrderBook {
                 });
         }
 
-        order_id
+        order.id
     }
 }
 
@@ -240,6 +248,9 @@ mod order_book_tests {
         let mut order_book = OrderBook::new(dec!(0.1));
 
         let buy_order_id = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
+        dbg!(buy_order_id);
+
         let sell_order_id = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
+        dbg!(sell_order_id);
     }
 }
