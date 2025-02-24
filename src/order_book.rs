@@ -71,6 +71,8 @@ impl OrderBook {
         let mut remaining_qty = order.quantity;
         let mut filled_orders = Vec::<OrderFill>::new();
 
+        trace!("iterating order quantity");
+
         while remaining_qty > dec!(0) {
             let some_price_match = match order.side {
                 Side::Buy => self
@@ -100,6 +102,7 @@ impl OrderBook {
             if let Some(price_level) = order_map.get_mut(&matched_price) {
                 // fill as many orders as we can
                 while let Some(matched_order) = price_level.orders.first().cloned() {
+                    trace!("Filling next order quantity");
                     let fill_qty = remaining_qty.min(matched_order.quantity);
 
                     filled_orders.push(OrderFill {
@@ -240,17 +243,22 @@ impl OrderBook {
 #[cfg(test)]
 mod order_book_tests {
     use rust_decimal_macros::dec;
+    use tracing::{Level, info};
 
     use crate::order_book::{self, OrderBook, Side};
 
     #[test]
     fn test_match_order() {
+        tracing_subscriber::fmt()
+            .with_max_level(Level::TRACE)
+            .init();
+
         let mut order_book = OrderBook::new(dec!(0.1));
 
         let buy_order_id = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
-        dbg!(buy_order_id);
+        info!("{buy_order_id:?}");
 
-        let sell_order_id = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
-        dbg!(sell_order_id);
+        let sell_order_id = order_book.place_order(dec!(100.1), dec!(2), Side::Sell);
+        info!("{sell_order_id:?}");
     }
 }
