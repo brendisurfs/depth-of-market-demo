@@ -1,0 +1,182 @@
+use std::collections::BTreeMap;
+use std::collections::{HashMap, VecDeque};
+
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use uuid::Uuid;
+
+use crate::price_level::PriceLevel;
+
+#[derive(Debug, Clone, Copy)]
+pub enum Side {
+    Buy,
+    Sell,
+}
+
+#[derive(Debug, Clone)]
+pub struct Order {
+    pub id: Uuid,
+    pub side: Side,
+    pub price: Decimal,
+    pub quantity: Decimal,
+}
+
+#[derive(Debug, Clone)]
+pub struct OrderFill {
+    pub maker_order_id: Uuid,
+    pub taker_order_id: Uuid,
+    pub price: Decimal,
+    pub quantity: Decimal,
+}
+
+/// Defines the structure of the dom tree,
+/// where one side is buy orders and one side is sell orders.
+#[derive(Debug, Default)]
+pub struct OrderBook {
+    spread: Decimal,
+    bids: BTreeMap<Decimal, PriceLevel>,
+    asks: BTreeMap<Decimal, PriceLevel>,
+}
+
+// Private Impls
+impl OrderBook {
+    /// fits the price to the nearest spread value.
+    fn fit_to_spread(&self, price: Decimal) -> Decimal {
+        // we need to calculate how many spread increments fit in the current price.
+        // multiply increments and spread to get the fit price.
+        (price / self.spread).round().saturating_mul(self.spread)
+    }
+
+    /// fits the market price to the nearest high price.
+    fn fit_to_spread_ceil(&self, price: Decimal) -> Decimal {
+        (price / self.spread).ceil().saturating_mul(self.spread)
+    }
+    /// Fits the price to the nearest low price
+    fn fit_to_spread_floor(&self, price: Decimal) -> Decimal {
+        (price / self.spread).floor().saturating_mul(self.spread)
+    }
+
+    fn match_order(&mut self, order: &Order) {
+        let mut filled_orders = Vec::new();
+        let mut remaining_qty = order.quantity;
+
+        while remaining_qty > dec!(0) {
+            let some_price_match = match order.side {
+                Side::Buy => self
+                    .asks
+                    .keys()
+                    .next()
+                    .copied()
+                    .filter(|ask_price| *ask_price <= order.price),
+
+                Side::Sell => self
+                    .bids
+                    .keys()
+                    .next_back()
+                    .copied()
+                    .filter(|bid_price| *bid_price >= order.price),
+            };
+
+            let Some(matched_price) = some_price_match else {
+                break;
+            };
+
+            let order_map = match order.side {
+                Side::Buy => &mut self.bids,
+                Side::Sell => &mut self.asks,
+            };
+
+            if let Some(price_group) = order_map.get_mut(&matched_price) {
+                // fill as many orders as we can
+                while let Some(matched_order) = price_group.orders.first().cloned() {
+                    let fill_qty = remaining_qty.min(matched_order.quantity);
+
+                    filled_orders.push(OrderFill {
+                        taker_order_id: order.id,
+                        maker_order_id: matched_order.id,
+                        price: matched_price,
+                        quantity: fill_qty,
+                    });
+
+                    let new_qty = matched_order.quantity - fill_qty;
+                }
+            }
+        }
+    }
+}
+
+/// Key information from the order book.
+///
+/// * `best_bid`: the current best bid, if any.
+/// * `best_ask`: the current best ask, if any.
+/// * `current_spread`: the current spread, if any.
+pub struct Report {
+    pub best_bid: Option<Decimal>,
+    pub best_ask: Option<Decimal>,
+    pub current_spread: Option<Decimal>,
+}
+
+// Public API
+impl OrderBook {
+    pub fn new(spread: Decimal) -> Self {
+        Self {
+            spread,
+            ..Default::default()
+        }
+    }
+
+    pub fn best_bid(&self) -> Option<Decimal> {
+        self.bids.keys().next_back().copied()
+    }
+    pub fn best_ask(&self) -> Option<Decimal> {
+        self.asks.keys().next().copied()
+    }
+
+    /// calculates the current spread of the order book.
+    pub fn current_spread(&self) -> Option<Decimal> {
+        match (self.best_bid(), self.best_ask()) {
+            (Some(bid), Some(ask)) => Some(ask - bid),
+            _ => None,
+        }
+    }
+
+    /// Generates a report of the best bid, best ask, and current spread.
+    pub fn report(&self) -> Report {
+        Report {
+            best_bid: self.best_bid(),
+            best_ask: self.best_ask(),
+            current_spread: self.current_spread(),
+        }
+    }
+
+    /// Places an order in the DOM.
+    ///
+    /// * `price`: the price that the order is being placed at.
+    /// * `side`: the side, either bid or ask, to place the  order on.
+    pub fn place_order(&mut self, price: Decimal, quantity: Decimal, side: Side) -> Uuid {
+        let fit_price = match side {
+            Side::Buy => self.fit_to_spread_floor(price),
+            Side::Sell => self.fit_to_spread_ceil(price),
+        };
+
+        let order_id = Uuid::new_v4();
+        let order = Order {
+            id: order_id,
+            side,
+            quantity,
+            price: fit_price,
+        };
+
+        let order_map = match side {
+            Side::Buy => &mut self.bids,
+            Side::Sell => &mut self.asks,
+        };
+
+        order_map
+            .entry(fit_price)
+            .or_insert_with(PriceLevel::default)
+            .add_order(order);
+
+        order_id
+    }
+}

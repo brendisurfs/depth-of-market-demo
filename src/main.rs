@@ -1,5 +1,6 @@
 #![allow(unused)]
 mod order_book;
+mod price_level;
 use order_book::OrderBook;
 use rust_decimal_macros::dec;
 
