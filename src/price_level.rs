@@ -17,7 +17,8 @@ impl PriceLevel {
         self.orders.push(order);
     }
 
-    /// removes an order from active orders on the price level (cancelling an order)
+    /// removes an order from active orders on the price level, either on order cancel or if an
+    /// order fills an opposite order within its range (depending on the side).
     ///
     /// * `order_id`: the id of the order to cancel.
     pub fn remove_order(&mut self, order_id: Uuid) {

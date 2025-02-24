@@ -106,7 +106,6 @@ impl OrderBook {
         let mut remaining_qty = order.quantity;
         let mut filled_orders = Vec::<OrderFill>::new();
 
-        trace!("iterating order remaining qty");
         while remaining_qty > dec!(0) {
             let some_price_match = match order.side {
                 Side::Buy => self
@@ -134,11 +133,10 @@ impl OrderBook {
                 Side::Sell => &mut self.bids,
             };
 
-            trace!("Getting order map");
             if let Some(price_level) = order_map.get_mut(&matched_price) {
-                // fill as many orders as we can
                 while let Some(matched_order) = price_level.orders.first().cloned() {
                     let fill_qty = remaining_qty.min(matched_order.quantity);
+
                     filled_orders.push(OrderFill {
                         taker_order_id: order.id,
                         maker_order_id: matched_order.id,
@@ -222,31 +220,36 @@ impl OrderBook {
 
     /// Places an order in the DOM.
     ///
-    /// * `price`: the price that the order is being placed at.
+    /// * `limit_price`: the price that the order is being placed at.
     /// * `side`: the side, either bid or ask, to place the  order on.
-    pub fn place_order(&mut self, price: Decimal, quantity: Decimal, side: Side) -> OrderResponse {
+    pub fn place_limit_order(
+        &mut self,
+        limit_price: Decimal,
+        quantity: Decimal,
+        side: Side,
+    ) -> OrderResponse {
         let order_id = Uuid::new_v4();
-        let place_order_span = tracing::trace_span!("place_order", side = ?side);
+        let place_order_span = tracing::trace_span!("limit_order", side = ?side);
         let _entered = place_order_span.enter();
 
         trace!("Fitting order to price increments");
-        let fit_price = match side {
-            Side::Buy => self.fit_to_spread_floor(price),
-            Side::Sell => self.fit_to_spread_ceil(price),
+        let fit_limit_price = match side {
+            Side::Buy => self.fit_to_spread_floor(limit_price),
+            Side::Sell => self.fit_to_spread_ceil(limit_price),
         };
 
         let order = Order {
             id: order_id,
             side,
             quantity,
-            price: fit_price,
+            price: fit_limit_price,
         };
 
         trace!("Matching and filling order quantity");
         let filled_orders = self.match_and_fill_order(&order);
         let remaining_qty = quantity - filled_orders.iter().map(|v| v.quantity).sum::<Decimal>();
 
-        // if we have any remaining orders to fill, add them to the book.
+        // if we have any remaining orders to fill, add them to the appropriate price level.
         if remaining_qty > dec!(0) {
             trace!(remaining_qty = ?remaining_qty);
 
@@ -256,12 +259,12 @@ impl OrderBook {
             };
 
             order_map
-                .entry(fit_price)
+                .entry(fit_limit_price)
                 .or_insert_with(PriceLevel::default)
                 .add_order(Order {
                     id: order.id,
                     side: order.side,
-                    price: fit_price,
+                    price: fit_limit_price,
                     quantity: remaining_qty,
                 });
         }
@@ -287,12 +290,12 @@ mod order_book_tests {
         let OrderResponse {
             order_id: bid_id,
             filled_orders: bid_fills,
-        } = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
+        } = order_book.place_limit_order(dec!(100.0), dec!(5), Side::Buy);
 
         let OrderResponse {
             order_id: ask_id,
             filled_orders: ask_fills,
-        } = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
+        } = order_book.place_limit_order(dec!(100.0), dec!(2), Side::Sell);
 
         let Some(sell_fill) = ask_fills.first() else {
             panic!("First ask fill not found");
@@ -311,12 +314,12 @@ mod order_book_tests {
         let OrderResponse {
             order_id: bid_id,
             filled_orders: bid_fills,
-        } = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
+        } = order_book.place_limit_order(dec!(100.0), dec!(5), Side::Buy);
 
         let OrderResponse {
             order_id: ask_id,
             filled_orders: ask_fills,
-        } = order_book.place_order(dec!(100.1), dec!(5), Side::Sell);
+        } = order_book.place_limit_order(dec!(100.1), dec!(5), Side::Sell);
 
         let order_book_report = order_book.report();
         assert!(ask_fills.is_empty());
@@ -324,15 +327,12 @@ mod order_book_tests {
 
     #[test]
     fn fill_across_levels() {
-        let mut order_book = OrderBook::new(dec!(0.1));
-        order_book.place_order(dec!(100.75), dec!(5), Side::Sell);
-        order_book.place_order(dec!(101.0), dec!(5), Side::Sell);
+        let mut order_book = OrderBook::new(dec!(0.05));
+        order_book.place_limit_order(dec!(100.75), dec!(5), Side::Sell);
+        order_book.place_limit_order(dec!(101.0), dec!(5), Side::Sell);
 
-        // Saturate test
-        order_book.place_order(dec!(99.3), dec!(4), Side::Buy);
-        order_book.show();
-
-        let res = order_book.place_order(dec!(101.0), dec!(8), Side::Buy);
+        let res = order_book.place_limit_order(dec!(101.0), dec!(8), Side::Buy);
         assert_eq!(res.filled_orders.len(), 2);
+        dbg!(res.filled_orders);
     }
 }
