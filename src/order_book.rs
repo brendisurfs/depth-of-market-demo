@@ -4,6 +4,10 @@
 //!
 //! References:
 //! https://www.investopedia.com/terms/m/marketdepth.asp
+//!
+//! TODO:
+//! - Add avg fill price?
+
 use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 
@@ -258,22 +262,46 @@ mod order_book_tests {
     use rust_decimal_macros::dec;
     use tracing::{Level, info};
 
-    use crate::order_book::{self, OrderBook, Side};
+    use crate::order_book::{self, OrderBook, OrderResponse, Side};
 
     #[test]
-    fn test_match_order() {
-        tracing_subscriber::fmt()
-            .without_time()
-            .with_file(false)
-            .with_max_level(Level::TRACE)
-            .init();
-
+    fn test_order_filling() {
         let mut order_book = OrderBook::new(dec!(0.1));
 
-        let buy_order_id = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
-        info!("{buy_order_id:?}");
+        let OrderResponse {
+            order_id: bid_id,
+            filled_orders: bid_fills,
+        } = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
 
-        let sell_order_id = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
-        info!("{sell_order_id:?}");
+        let OrderResponse {
+            order_id: ask_id,
+            filled_orders: ask_fills,
+        } = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
+
+        let Some(sell_fill) = ask_fills.first() else {
+            panic!("First ask fill not found");
+        };
+
+        assert_eq!(ask_fills.len(), 1, "ask fills length should be 1");
+        assert_eq!(sell_fill.maker_order_id, bid_id,);
+        assert_eq!(sell_fill.taker_order_id, ask_id);
+        assert_eq!(sell_fill.price, dec!(100.0));
+    }
+
+    #[test]
+    fn test_no_fill() {
+        let mut order_book = OrderBook::new(dec!(0.1));
+
+        let OrderResponse {
+            order_id: bid_id,
+            filled_orders: bid_fills,
+        } = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
+
+        let OrderResponse {
+            order_id: ask_id,
+            filled_orders: ask_fills,
+        } = order_book.place_order(dec!(100.1), dec!(5), Side::Sell);
+
+        assert!(ask_fills.is_empty());
     }
 }
