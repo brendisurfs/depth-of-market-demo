@@ -35,6 +35,9 @@ impl PriceLevel {
     /// * `new_qty`: the new quantity to update the order to.
     pub fn update_order_qty(&mut self, order_id: Uuid, new_qty: Decimal) {
         if let Some(order) = self.orders.iter_mut().find(|order| order.id == order_id) {
+            // need to swap out the quantity that is contributing to the total quantity.
+            self.total_order_qty -= order.quantity;
+            self.total_order_qty += new_qty;
             order.quantity = new_qty;
         };
     }

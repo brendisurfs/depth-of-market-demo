@@ -56,6 +56,9 @@ impl OrderBook {
         (price / self.spread).floor().saturating_mul(self.spread)
     }
 
+    /// matches an order with an opposite side order.
+    ///
+    /// * `order`: the placed order that will be sorted into a price level.
     fn match_order(&mut self, order: &Order) {
         let mut filled_orders = Vec::new();
         let mut remaining_qty = order.quantity;
