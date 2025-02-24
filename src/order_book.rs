@@ -66,12 +66,12 @@ pub struct OrderResponse {
 /// * `filled_orders`: a list of filled orders to avg.
 pub fn fit_avg_fill_price(filled_orders: &[OrderFill]) -> Decimal {
     let fill_count = filled_orders.len();
-    if fill_count.is_zero() {
-        return dec!(0);
-    };
-    let fill_sum = filled_orders.iter().map(|v| v.price).sum::<Decimal>();
-
-    fill_sum / Decimal::from(fill_count)
+    filled_orders
+        .iter()
+        .map(|v| v.price)
+        .sum::<Decimal>()
+        .checked_div(Decimal::from(fill_count))
+        .unwrap_or(dec!(0))
 }
 
 /// Defines the structure of the dom tree,
