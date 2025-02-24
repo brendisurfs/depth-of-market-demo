@@ -61,6 +61,14 @@ pub struct OrderResponse {
     pub order_id: Uuid,
     pub filled_orders: Vec<OrderFill>,
 }
+impl OrderResponse {
+    pub fn mean_fill_price(&self) -> Decimal {
+        let fill_count = self.filled_orders.len();
+        let fill_sum = self.filled_orders.iter().map(|v| v.price).sum::<Decimal>();
+
+        fill_sum / Decimal::from(fill_count)
+    }
+}
 
 /// Defines the structure of the dom tree,
 /// where one side is buy orders and one side is sell orders.
@@ -205,6 +213,13 @@ impl OrderBook {
         }
     }
 
+    // shows the entire order book.
+    // eventually, this will just be sending data to a channel to update somewhere else.
+    pub fn show(&self) {
+        println!("Bids: {:#?}", self.bids);
+        println!("Asks: {:#?}", self.asks);
+    }
+
     /// Places an order in the DOM.
     ///
     /// * `price`: the price that the order is being placed at.
@@ -308,16 +323,16 @@ mod order_book_tests {
     }
 
     #[test]
-    fn average_fill() {
+    fn fill_across_levels() {
         let mut order_book = OrderBook::new(dec!(0.1));
         order_book.place_order(dec!(100.75), dec!(5), Side::Sell);
         order_book.place_order(dec!(101.0), dec!(5), Side::Sell);
 
-        let OrderResponse {
-            order_id,
-            filled_orders,
-        } = order_book.place_order(dec!(101.0), dec!(8), Side::Buy);
+        // Saturate test
+        order_book.place_order(dec!(99.3), dec!(4), Side::Buy);
+        order_book.show();
 
-        assert_eq!(filled_orders.len(), 2);
+        let res = order_book.place_order(dec!(101.0), dec!(8), Side::Buy);
+        assert_eq!(res.filled_orders.len(), 2);
     }
 }
