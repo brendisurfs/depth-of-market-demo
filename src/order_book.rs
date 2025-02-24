@@ -1,3 +1,9 @@
+//! Building an Order Book
+//! This is an attempt at building an order book to better learn how complex trading systems work .
+//! This is by no means perfect or production grade. This is just a learning exercise for me.
+//!
+//! References:
+//! https://www.investopedia.com/terms/m/marketdepth.asp
 use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 
@@ -5,7 +11,7 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use uuid::Uuid;
 
-use crate::price_level::PriceLevel;
+use crate::price_level::{self, PriceLevel};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Side {
@@ -34,6 +40,7 @@ pub struct OrderFill {
 #[derive(Debug, Default)]
 pub struct OrderBook {
     spread: Decimal,
+    last_close_price: Decimal,
     bids: BTreeMap<Decimal, PriceLevel>,
     asks: BTreeMap<Decimal, PriceLevel>,
 }
@@ -60,8 +67,8 @@ impl OrderBook {
     ///
     /// * `order`: the placed order that will be sorted into a price level.
     fn match_order(&mut self, order: &Order) {
-        let mut filled_orders = Vec::new();
         let mut remaining_qty = order.quantity;
+        let mut filled_orders = Vec::<OrderFill>::new();
 
         while remaining_qty > dec!(0) {
             let some_price_match = match order.side {
@@ -89,9 +96,9 @@ impl OrderBook {
                 Side::Sell => &mut self.asks,
             };
 
-            if let Some(price_group) = order_map.get_mut(&matched_price) {
+            if let Some(price_level) = order_map.get_mut(&matched_price) {
                 // fill as many orders as we can
-                while let Some(matched_order) = price_group.orders.first().cloned() {
+                while let Some(matched_order) = price_level.orders.first().cloned() {
                     let fill_qty = remaining_qty.min(matched_order.quantity);
 
                     filled_orders.push(OrderFill {
@@ -102,7 +109,31 @@ impl OrderBook {
                     });
 
                     let new_qty = matched_order.quantity - fill_qty;
+                    // if we have more quantity to fill, we update the orders quantity
+                    // with the remainder to reflect the portion that was filled.
+                    if new_qty > dec!(0) {
+                        price_level.update_order_qty(order.id, new_qty);
+                    } else {
+                        price_level.remove_order(order.id);
+                    }
+
+                    remaining_qty -= fill_qty;
+                    if remaining_qty == dec!(0) {
+                        break;
+                    }
                 }
+            }
+
+            // remove any empty orders in our price level.
+            if order_map
+                .get(&matched_price)
+                .is_some_and(|l| l.orders.is_empty())
+            {
+                order_map.remove(&matched_price);
+            }
+
+            if remaining_qty == dec!(0) {
+                break;
             }
         }
     }
@@ -131,6 +162,7 @@ impl OrderBook {
     pub fn best_bid(&self) -> Option<Decimal> {
         self.bids.keys().next_back().copied()
     }
+
     pub fn best_ask(&self) -> Option<Decimal> {
         self.asks.keys().next().copied()
     }
