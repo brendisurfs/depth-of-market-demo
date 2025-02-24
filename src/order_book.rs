@@ -36,6 +36,27 @@ pub struct OrderFill {
     pub quantity: Decimal,
 }
 
+/// Key information from the order book.
+///
+/// * `best_bid`: the current best bid, if any.
+/// * `best_ask`: the current best ask, if any.
+/// * `current_spread`: the current spread, if any.
+pub struct Report {
+    pub best_bid: Option<Decimal>,
+    pub best_ask: Option<Decimal>,
+    pub current_spread: Option<Decimal>,
+}
+
+/// Information from processing the requested order.
+///
+/// * `order_id`: the generated id of the order.
+/// * `filled_orders`: a list of orders that were successfully filled.
+#[derive(Debug)]
+pub struct OrderResponse {
+    pub order_id: Uuid,
+    pub filled_orders: Vec<OrderFill>,
+}
+
 /// Defines the structure of the dom tree,
 /// where one side is buy orders and one side is sell orders.
 #[derive(Debug, Default)]
@@ -145,17 +166,6 @@ impl OrderBook {
     }
 }
 
-/// Key information from the order book.
-///
-/// * `best_bid`: the current best bid, if any.
-/// * `best_ask`: the current best ask, if any.
-/// * `current_spread`: the current spread, if any.
-pub struct Report {
-    pub best_bid: Option<Decimal>,
-    pub best_ask: Option<Decimal>,
-    pub current_spread: Option<Decimal>,
-}
-
 // Public API
 impl OrderBook {
     pub fn new(spread: Decimal) -> Self {
@@ -194,7 +204,7 @@ impl OrderBook {
     ///
     /// * `price`: the price that the order is being placed at.
     /// * `side`: the side, either bid or ask, to place the  order on.
-    pub fn place_order(&mut self, price: Decimal, quantity: Decimal, side: Side) -> Uuid {
+    pub fn place_order(&mut self, price: Decimal, quantity: Decimal, side: Side) -> OrderResponse {
         let order_id = Uuid::new_v4();
         let place_order_span = tracing::trace_span!("place_order", side = ?side);
         let _entered = place_order_span.enter();
@@ -236,7 +246,10 @@ impl OrderBook {
                 });
         }
 
-        order.id
+        OrderResponse {
+            order_id,
+            filled_orders,
+        }
     }
 }
 
