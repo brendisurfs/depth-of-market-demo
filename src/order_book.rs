@@ -66,7 +66,7 @@ impl OrderBook {
     /// matches an order with an opposite side order.
     ///
     /// * `order`: the placed order that will be sorted into a price level.
-    fn match_order(&mut self, order: &Order) {
+    fn match_and_fill_order(&mut self, order: &Order) -> Vec<OrderFill> {
         let mut remaining_qty = order.quantity;
         let mut filled_orders = Vec::<OrderFill>::new();
 
@@ -136,6 +136,8 @@ impl OrderBook {
                 break;
             }
         }
+
+        filled_orders
     }
 }
 
@@ -202,16 +204,42 @@ impl OrderBook {
             price: fit_price,
         };
 
-        let order_map = match side {
-            Side::Buy => &mut self.bids,
-            Side::Sell => &mut self.asks,
-        };
+        let filled_orders = self.match_and_fill_order(&order);
+        let remaining_qty = quantity - filled_orders.iter().map(|v| v.quantity).sum::<Decimal>();
 
-        order_map
-            .entry(fit_price)
-            .or_insert_with(PriceLevel::default)
-            .add_order(order);
+        // if we have any remaining orders to fill, add them to the book.
+        if remaining_qty > dec!(0) {
+            let order_map = match side {
+                Side::Buy => &mut self.bids,
+                Side::Sell => &mut self.asks,
+            };
+
+            order_map
+                .entry(fit_price)
+                .or_insert_with(PriceLevel::default)
+                .add_order(Order {
+                    id: order.id,
+                    side: order.side,
+                    price: fit_price,
+                    quantity: remaining_qty,
+                });
+        }
 
         order_id
+    }
+}
+
+#[cfg(test)]
+mod order_book_tests {
+    use rust_decimal_macros::dec;
+
+    use crate::order_book::{self, OrderBook, Side};
+
+    #[test]
+    fn test_match_order() {
+        let mut order_book = OrderBook::new(dec!(0.1));
+
+        let buy_order_id = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
+        let sell_order_id = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
     }
 }
