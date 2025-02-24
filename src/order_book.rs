@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
-use tracing::trace;
+use tracing::{debug, instrument, trace};
 use uuid::Uuid;
 
 use crate::price_level::{self, PriceLevel};
@@ -67,12 +67,12 @@ impl OrderBook {
     /// matches an order with an opposite side order.
     ///
     /// * `order`: the placed order that will be sorted into a price level.
+    #[instrument(skip_all)]
     fn match_and_fill_order(&mut self, order: &Order) -> Vec<OrderFill> {
         let mut remaining_qty = order.quantity;
         let mut filled_orders = Vec::<OrderFill>::new();
 
-        trace!("iterating order quantity");
-
+        trace!("iterating order remaining qty");
         while remaining_qty > dec!(0) {
             let some_price_match = match order.side {
                 Side::Buy => self
@@ -94,16 +94,21 @@ impl OrderBook {
                 break;
             };
 
+            trace!(mp = ?matched_price, rq = ?remaining_qty, "Match found");
             let order_map = match order.side {
-                Side::Buy => &mut self.bids,
-                Side::Sell => &mut self.asks,
+                Side::Buy => &mut self.asks,
+                Side::Sell => &mut self.bids,
             };
 
+            trace!("Getting order map");
             if let Some(price_level) = order_map.get_mut(&matched_price) {
                 // fill as many orders as we can
+                trace!("Filling as many orders as we can");
                 while let Some(matched_order) = price_level.orders.first().cloned() {
-                    trace!("Filling next order quantity");
+                    trace!("Got next matched order");
+
                     let fill_qty = remaining_qty.min(matched_order.quantity);
+                    debug!(fill_qty = ?fill_qty);
 
                     filled_orders.push(OrderFill {
                         taker_order_id: order.id,
@@ -196,7 +201,7 @@ impl OrderBook {
     /// * `side`: the side, either bid or ask, to place the  order on.
     pub fn place_order(&mut self, price: Decimal, quantity: Decimal, side: Side) -> Uuid {
         let order_id = Uuid::new_v4();
-        let place_order_span = tracing::trace_span!("place_order", id = ?order_id);
+        let place_order_span = tracing::trace_span!("place_order", side = ?side);
         let _entered = place_order_span.enter();
 
         trace!("Fitting order to price increments");
@@ -218,7 +223,10 @@ impl OrderBook {
 
         // if we have any remaining orders to fill, add them to the book.
         if remaining_qty > dec!(0) {
-            trace!("Order has remaining quantity");
+            trace!(
+                remaining_qty = ?remaining_qty,
+                "Order has remaining quantity"
+            );
             let order_map = match side {
                 Side::Buy => &mut self.bids,
                 Side::Sell => &mut self.asks,
@@ -250,6 +258,8 @@ mod order_book_tests {
     #[test]
     fn test_match_order() {
         tracing_subscriber::fmt()
+            .without_time()
+            .with_file(false)
             .with_max_level(Level::TRACE)
             .init();
 
@@ -258,7 +268,7 @@ mod order_book_tests {
         let buy_order_id = order_book.place_order(dec!(100.0), dec!(5), Side::Buy);
         info!("{buy_order_id:?}");
 
-        let sell_order_id = order_book.place_order(dec!(100.1), dec!(2), Side::Sell);
+        let sell_order_id = order_book.place_order(dec!(100.0), dec!(2), Side::Sell);
         info!("{sell_order_id:?}");
     }
 }
