@@ -45,6 +45,7 @@ pub struct OrderFill {
 /// * `best_bid`: the current best bid, if any.
 /// * `best_ask`: the current best ask, if any.
 /// * `current_spread`: the current spread, if any.
+#[derive(Debug)]
 pub struct Report {
     pub best_bid: Option<Decimal>,
     pub best_ask: Option<Decimal>,
@@ -302,6 +303,21 @@ mod order_book_tests {
             filled_orders: ask_fills,
         } = order_book.place_order(dec!(100.1), dec!(5), Side::Sell);
 
+        let order_book_report = order_book.report();
         assert!(ask_fills.is_empty());
+    }
+
+    #[test]
+    fn average_fill() {
+        let mut order_book = OrderBook::new(dec!(0.1));
+        order_book.place_order(dec!(100.75), dec!(5), Side::Sell);
+        order_book.place_order(dec!(101.0), dec!(5), Side::Sell);
+
+        let OrderResponse {
+            order_id,
+            filled_orders,
+        } = order_book.place_order(dec!(101.0), dec!(8), Side::Buy);
+
+        assert_eq!(filled_orders.len(), 2);
     }
 }
