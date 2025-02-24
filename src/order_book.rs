@@ -149,7 +149,7 @@ impl OrderBook {
                     if new_qty > dec!(0) {
                         price_level.update_order_qty(matched_order.id, new_qty);
                     } else {
-                        price_level.remove_order(order.id);
+                        price_level.remove_order(matched_order.id);
                     }
 
                     remaining_qty -= fill_qty;
@@ -334,7 +334,7 @@ mod order_book_tests {
 
         let res = order_book.place_limit_order(dec!(101.0), dec!(8), Side::Buy);
         assert_eq!(res.filled_orders.len(), 2);
-        order_book.show();
         dbg!(res.filled_orders);
+        order_book.show();
     }
 }
