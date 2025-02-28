@@ -340,8 +340,8 @@ mod order_book_tests {
     #[test]
     fn fill_across_levels() {
         let mut order_book = OrderBook::new(dec!(0.05));
-        order_book.place_limit_order(dec!(100.75), dec!(5), Side::Sell);
         order_book.place_limit_order(dec!(101.0), dec!(5), Side::Sell);
+        order_book.place_limit_order(dec!(100.75), dec!(5), Side::Sell);
 
         let res = order_book.place_limit_order(dec!(101.0), dec!(8), Side::Buy);
         assert_eq!(res.filled_orders.len(), 2);
