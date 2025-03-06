@@ -287,6 +287,7 @@ mod order_book_tests {
     use tracing::{Level, info};
 
     use crate::order_book::{self, OrderBook, OrderResponse, Side};
+    // TODO: write tests for fit order on smaller numbers.
 
     #[test]
     fn test_order_filling() {
