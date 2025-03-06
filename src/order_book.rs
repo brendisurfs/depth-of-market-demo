@@ -6,6 +6,7 @@
 //! References:
 //! https://www.investopedia.com/terms/m/marketdepth.asp
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 
@@ -88,8 +89,6 @@ pub struct OrderBook {
 impl OrderBook {
     /// fits the price to the nearest spread value.
     fn fit_to_spread(&self, price: Decimal) -> Decimal {
-        // we need to calculate how many spread increments fit in the current price.
-        // multiply increments and spread to get the fit price.
         (price / self.spread).round().saturating_mul(self.spread)
     }
 
@@ -97,6 +96,7 @@ impl OrderBook {
     fn fit_to_spread_ceil(&self, price: Decimal) -> Decimal {
         (price / self.spread).ceil().saturating_mul(self.spread)
     }
+
     /// Fits the price to the nearest low price
     fn fit_to_spread_floor(&self, price: Decimal) -> Decimal {
         (price / self.spread).floor().saturating_mul(self.spread)
@@ -138,24 +138,23 @@ impl OrderBook {
             };
 
             if let Some(price_level) = opposite_order_map.get_mut(&matched_price) {
-                while let Some(matched_order) = price_level.orders.first().cloned() {
-                    let fill_qty = remaining_qty.min(matched_order.quantity);
+                while let Some(match_order) = price_level.orders.first().cloned() {
+                    let fill_qty = remaining_qty.min(match_order.quantity);
 
                     filled_orders.push(OrderFill {
                         taker_order_id: order.id,
-                        maker_order_id: matched_order.id,
+                        maker_order_id: match_order.id,
                         price: matched_price,
                         quantity: fill_qty,
                     });
 
-                    let new_qty = matched_order.quantity - fill_qty;
+                    let new_qty = match_order.quantity - fill_qty;
 
                     // if we have more quantity to fill, we update the orders quantity
                     // with the remainder to reflect the portion that was filled.
-                    if new_qty > dec!(0) {
-                        price_level.update_order_qty(matched_order.id, new_qty);
-                    } else {
-                        price_level.remove_order(matched_order.id);
+                    match new_qty.cmp(&dec!(0)) {
+                        Ordering::Greater => price_level.update_order_qty(match_order.id, new_qty),
+                        _ => price_level.remove_order(match_order.id),
                     }
 
                     remaining_qty -= fill_qty;
@@ -166,12 +165,10 @@ impl OrderBook {
             }
 
             // remove any empty orders in our price level.
-            if opposite_order_map
+            opposite_order_map
                 .get(&matched_price)
                 .is_some_and(|l| l.orders.is_empty())
-            {
-                opposite_order_map.remove(&matched_price);
-            }
+                .then(|| opposite_order_map.remove(&matched_price));
 
             if remaining_qty == dec!(0) {
                 break;

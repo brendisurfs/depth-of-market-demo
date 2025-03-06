@@ -1,11 +1,17 @@
+//! This file holds all functions related to account functionality.
+//! The goal is to allow accounts to interact with the order book in a programmatic manner.
+//! Currently a work in progress.
 use rust_decimal::Decimal;
 use tracing::warn;
 use uuid::Uuid;
 
+#[derive(Debug)]
 pub struct Account {
     id: Uuid,
+
     // the total account value +/- any open positions.
     equity: Decimal,
+
     // the total amount of assets available.
     account_balance: Decimal,
 }
@@ -19,9 +25,6 @@ impl Account {
         }
     }
 
-    /// TODO: Better name than this.
-    ///
-    /// * `amount`: the amount of money to remove from the account when buying.
     pub fn subtract_amount(&mut self, amount: Decimal) {
         // check if we have enough
         if self.equity < amount {
